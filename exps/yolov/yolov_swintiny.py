@@ -19,3 +19,8 @@ class Exp(MyExp):
         #kssong
         self.multiscale_range = 0
         self.input_size = (640, 640)  # (height, width)
+        # IoU-aware head only, no memory (B9 ablation): memory_length=0 disables
+        # the memory bank/aggregator while iou_preds (reg_feat-based) is unaffected,
+        # same mechanism as the N=0 point in Table 6.
+        self.memory_length = [0, 0, 0]  # [P3, P4, P5]
+        self.key_length = [0, 0, 0]  # [P3, P4, P5]
