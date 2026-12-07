@@ -19,8 +19,10 @@ class Exp(MyExp):
         #kssong
         self.multiscale_range = 0
         self.input_size = (640, 640)  # (height, width)
-        # IoU-aware head only, no memory (B9 ablation): memory_length=0 disables
-        # the memory bank/aggregator while iou_preds (reg_feat-based) is unaffected,
-        # same mechanism as the N=0 point in Table 6.
-        self.memory_length = [0, 0, 0]  # [P3, P4, P5]
-        self.key_length = [0, 0, 0]  # [P3, P4, P5]
+        # IoU-aware head only, no memory (B9 stage-1 pretraining): the memory
+        # bank/aggregator modules are not constructed at all (see use_memory in
+        # yolov_base.py / YOLOXHead). Set here, not via CLI opts: tools/vid_train.py
+        # and tools/vid_eval.py don't override use_memory (unlike memory_length/
+        # key_length, which they always do), and BaseExp.merge()'s opts parsing
+        # mishandles bool overrides anyway (bool("False") == True in Python).
+        self.use_memory = False

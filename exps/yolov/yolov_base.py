@@ -218,6 +218,7 @@ class Exp(BaseExp):
         # nms threshold
         self.nmsthre = 0.5
         self.m_conf = [0, 0, 0]  # [P3, P4, P5]
+        self.use_memory = True  # False: IoU-aware head only, no memory bank/aggregator at all (B9 stage-1 pretraining)
         self.memory_length = [4800, 4800, 4800] # [P3, P4, P5]
         self.key_length = [480, 480, 480] # [P3, P4, P5]
         self.updating_policy = "random"
@@ -301,6 +302,7 @@ class Exp(BaseExp):
                      'profile_time':self.profile_time,
                      'diverse_threshold':self.diverse_threshold,
                      'combined_score_alpha':self.combined_score_alpha,
+                     'use_memory':self.use_memory,
                      }
 
         head = YOLOXHead(self.num_classes, self.width, in_channels=in_channels, heads=self.head, drop=self.drop_rate,

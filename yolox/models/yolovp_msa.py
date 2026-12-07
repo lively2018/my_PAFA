@@ -257,15 +257,24 @@ class YOLOXHead(nn.Module):
             self.candidate_diversity_metric = "iou"
         self.key_length_p3, self.key_length_p4, self.key_length_p5 = key_length[0], key_length[1], key_length[2]
 
-        self.aggregator_p3 = MemoryCrossAggregator(dim=self.width, memory_length=self.memory_length_p3, key_length=self.key_length_p3,\
-                                            updating_policy=self.updating_policy, diverse_threshold=self.diverse_threshold,\
-                                            candidate_diversity_metric=self.candidate_diversity_metric, combined_score_alpha=self.combined_score_alpha)
-        self.aggregator_p4 = MemoryCrossAggregator(dim=self.width, memory_length=self.memory_length_p4, key_length=self.key_length_p4,\
+        # IoU-aware head only, no memory (B9 stage-1 pretraining): when False, the
+        # memory bank/aggregator modules are not even constructed (no stray params,
+        # clean checkpoint to later load into the use_memory=True model for stage 2).
+        self.use_memory = kwargs.get('use_memory', True)
+        if self.use_memory:
+            self.aggregator_p3 = MemoryCrossAggregator(dim=self.width, memory_length=self.memory_length_p3, key_length=self.key_length_p3,\
                                                 updating_policy=self.updating_policy, diverse_threshold=self.diverse_threshold,\
                                                 candidate_diversity_metric=self.candidate_diversity_metric, combined_score_alpha=self.combined_score_alpha)
-        self.aggregator_p5 = MemoryCrossAggregator(dim=self.width, memory_length=self.memory_length_p5, key_length=self.key_length_p5,\
-                                              updating_policy=self.updating_policy, diverse_threshold=self.diverse_threshold,\
-                                              candidate_diversity_metric=self.candidate_diversity_metric, combined_score_alpha=self.combined_score_alpha)
+            self.aggregator_p4 = MemoryCrossAggregator(dim=self.width, memory_length=self.memory_length_p4, key_length=self.key_length_p4,\
+                                                    updating_policy=self.updating_policy, diverse_threshold=self.diverse_threshold,\
+                                                    candidate_diversity_metric=self.candidate_diversity_metric, combined_score_alpha=self.combined_score_alpha)
+            self.aggregator_p5 = MemoryCrossAggregator(dim=self.width, memory_length=self.memory_length_p5, key_length=self.key_length_p5,\
+                                                  updating_policy=self.updating_policy, diverse_threshold=self.diverse_threshold,\
+                                                  candidate_diversity_metric=self.candidate_diversity_metric, combined_score_alpha=self.combined_score_alpha)
+        else:
+            self.aggregator_p3 = None
+            self.aggregator_p4 = None
+            self.aggregator_p5 = None
         if m_conf is None:
             m_conf = [0, 0, 0]
         elif not hasattr(m_conf, '__len__'):
@@ -329,7 +338,10 @@ class YOLOXHead(nn.Module):
 
         agg_time_total = 0.0
 
-        if self.training:
+        # This whole first pass only produces ref_raw_features to feed the memory
+        # bank; with no memory, skip it entirely (its other outputs are discarded
+        # below regardless, see the `del` right after this block).
+        if self.training and self.use_memory:
             for k, (cls_conv, cls_conv2, reg_conv, stride_this_level, x) in enumerate(
                     zip(self.cls_convs, self.cls_convs2, self.reg_convs, self.strides, xin)
             ):
@@ -437,7 +449,7 @@ class YOLOXHead(nn.Module):
         ):
             x = self.stems[k](x)
 
-            if need_aggregation:
+            if need_aggregation and self.use_memory:
                 if profile_time:
                     _t_agg0 = _tic()
                 agg_feats = []
@@ -607,7 +619,7 @@ class YOLOXHead(nn.Module):
         #reg_feat_flatten_file.write(f'{reg_feat_flatten.shape}\n')
         #reg_feat_flatten_file.close()
 
-        if not self.training and need_aggregation:
+        if self.use_memory and not self.training and need_aggregation:
             #half = len(pred_idx[1]) // 2
             #new_idx = [p[:half] for p in pred_idx]
             if profile_time:
@@ -733,19 +745,20 @@ class YOLOXHead(nn.Module):
                                              )
             if profile_time:
                 _t_post0 = _tic()
-            if first:
-                self.aggregator_p3.post_init_memory_bank(result)
-                self.aggregator_p4.post_init_memory_bank(result)
-                self.aggregator_p5.post_init_memory_bank(result)
-            else:
-                if self.updating_policy in ("diverse_iou", "diverse_sim_score", "diverse_combined_score"):
-                    self.aggregator_p3.post_update_candidate_memory_bank(result)
-                    self.aggregator_p4.post_update_candidate_memory_bank(result)
-                    self.aggregator_p5.post_update_candidate_memory_bank(result)
+            if self.use_memory:
+                if first:
+                    self.aggregator_p3.post_init_memory_bank(result)
+                    self.aggregator_p4.post_init_memory_bank(result)
+                    self.aggregator_p5.post_init_memory_bank(result)
                 else:
-                    self.aggregator_p3.post_update_memory_bank(result)
-                    self.aggregator_p4.post_update_memory_bank(result)
-                    self.aggregator_p5.post_update_memory_bank(result)
+                    if self.updating_policy in ("diverse_iou", "diverse_sim_score", "diverse_combined_score"):
+                        self.aggregator_p3.post_update_candidate_memory_bank(result)
+                        self.aggregator_p4.post_update_candidate_memory_bank(result)
+                        self.aggregator_p5.post_update_candidate_memory_bank(result)
+                    else:
+                        self.aggregator_p3.post_update_memory_bank(result)
+                        self.aggregator_p4.post_update_memory_bank(result)
+                        self.aggregator_p5.post_update_memory_bank(result)
             if profile_time:
                 logger.info(f"[PROFILE] post_update_memory_bank time: {(_tic() - _t_post0) * 1000:.2f} ms")
             return result, result_ori  # result
